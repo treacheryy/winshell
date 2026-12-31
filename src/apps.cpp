@@ -45,7 +45,8 @@ QImage IconProvider::requestImage(const QString& given, QSize* size, const QSize
     if (SUCCEEDED(SHCreateItemFromParsingName(reinterpret_cast<LPCWSTR>(name.utf16()), nullptr, IID_PPV_ARGS(&factory))) && SUCCEEDED(factory->GetImage({side, side}, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &bitmap))) {
         BITMAP about{};
         GetObjectW(bitmap, sizeof about, &about);
-        image = QImage(about.bmWidth, about.bmHeight, QImage::Format_ARGB32_Premultiplied);
+        // Its alpha is not premultiplied.
+        image = QImage(about.bmWidth, about.bmHeight, QImage::Format_ARGB32);
         BITMAPINFO info{.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER), .biWidth = about.bmWidth, .biHeight = -about.bmHeight, .biPlanes = 1, .biBitCount = 32}};
         const HDC dc = GetDC(nullptr);
         GetDIBits(dc, bitmap, 0, UINT(about.bmHeight), image.bits(), &info, DIB_RGB_COLORS);

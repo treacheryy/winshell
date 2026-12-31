@@ -1,5 +1,6 @@
 #include "toplevels.h"
 
+#include <appmodel.h>
 #include <dwmapi.h>
 #include <initguid.h>
 #include <propkey.h>
@@ -11,6 +12,17 @@
 #include "apps.h"
 
 using Microsoft::WRL::ComPtr;
+
+/// Of an app from a package, such as Windows Terminal. Its windows don't always say it themselves.
+static QString packagedId(DWORD pid) {
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+    if (!process) return {};
+    wchar_t id[APPLICATION_USER_MODEL_ID_MAX_LENGTH];
+    UINT32 size = UINT32(std::size(id));
+    const bool ok = GetApplicationUserModelId(process, &size, id) == ERROR_SUCCESS;
+    CloseHandle(process);
+    return ok ? QString::fromWCharArray(id) : QString();
+}
 
 static QString modelId(HWND window) {
     ComPtr<IPropertyStore> store;
@@ -25,6 +37,7 @@ static QString modelId(HWND window) {
 
 Toplevel::Toplevel(HWND window, QObject* parent) : QObject(parent), m_window(window), m_pid(processOf(window)), m_path(processPath(m_pid)), m_rect(frameOf(window)) {
     m_appId = modelId(window);
+    if (m_appId.isEmpty()) m_appId = packagedId(m_pid);
     if (m_appId.isEmpty()) m_appId = QFileInfo(m_path).completeBaseName();
     // The id of its entry in the start menu.
     if (m_appId.compare(u"explorer", Qt::CaseInsensitive) == 0) m_appId = QStringLiteral("Microsoft.Windows.Explorer");
