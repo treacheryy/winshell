@@ -142,6 +142,7 @@ Media::Media() {
             if (file.lastModified().daysTo(QDateTime::currentDateTime()) > 0) QFile::remove(file.filePath());
         attempt([this] {
             manager = Manager::RequestAsync().get();
+            if (!manager) return;
             manager.SessionsChanged([this](auto&&...) { queue(this, [this] { list(); }); });
             manager.CurrentSessionChanged([this](auto&&...) { queue(this, [this] { list(); }); });
         });
@@ -163,7 +164,9 @@ void Media::list() {
             QList<QPair<QString, Session>> found;
             QString active;
             const Session current = manager.GetCurrentSession();
-            for (const Session& session : manager.GetSessions()) {
+            const auto sessions = manager.GetSessions();
+            if (!sessions) return;
+            for (const Session& session : sessions) {
                 QString id = text(session.SourceAppUserModelId());
                 // A browser can have several.
                 for (int n = 2; std::any_of(found.begin(), found.end(), [&](const auto& f) { return f.first == id; }); n++) id = id.section(u'#', 0, 0) + u'#' + QString::number(n);
@@ -207,6 +210,7 @@ void Media::list() {
 static QString picture(const winrt::Windows::Storage::Streams::IRandomAccessStreamReference& reference) {
     if (!reference) return {};
     const auto stream = reference.OpenReadAsync().get();
+    if (!stream) return {};
     const auto size = uint32_t(qMin<uint64_t>(stream.Size(), 32 << 20));
     winrt::Windows::Storage::Streams::Buffer buffer(size);
     const auto read = stream.ReadAsync(buffer, size, winrt::Windows::Storage::Streams::InputStreamOptions::None).get();
@@ -234,8 +238,10 @@ void Media::read(const QString& id, int parts) {
         };
         attempt([&] {
             if (!(parts & PlaybackPart)) return;
+            // Of a program that just closed they come back empty, without an error.
             const auto info = session.GetPlaybackInfo();
-            const auto can = info.Controls();
+            const auto can = info ? info.Controls() : nullptr;
+            if (!can) return;
             MediaPlayer::Playback p;
             p.state = info.PlaybackStatus() == Status::Playing ? MediaPlayer::Playing : info.PlaybackStatus() == Status::Paused ? MediaPlayer::Paused : MediaPlayer::Stopped;
             p.play = can.IsPlayEnabled();
@@ -253,12 +259,14 @@ void Media::read(const QString& id, int parts) {
         attempt([&] {
             if (!(parts & TimelinePart)) return;
             const auto line = session.GetTimelineProperties();
+            if (!line) return;
             const qreal age = seconds(winrt::clock::now() - line.LastUpdatedTime());
             give(MediaPlayer::Timeline{seconds(line.Position() - line.StartTime()), seconds(line.EndTime() - line.StartTime()), age > 0 && age < 86400 ? age : 0});
         });
         attempt([&] {
             if (!(parts & TrackPart)) return;
             const auto media = session.TryGetMediaPropertiesAsync().get();
+            if (!media) return;
             MediaPlayer::Song song{text(media.Title()), text(media.Artist()), text(media.AlbumTitle()), text(media.AlbumArtist()), {}};
             attempt([&] { song.art = picture(media.Thumbnail()); });
             give(song);

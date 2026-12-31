@@ -67,11 +67,16 @@ Notifications::Notifications() {
                         Notification::Data data{.id = n.Id(), .time = QDateTime::fromSecsSinceEpoch(winrt::clock::to_time_t(n.CreationTime()))};
                         // Some programs aren't registered well enough for this to work.
                         try {
-                            data.appId = text(n.AppInfo().AppUserModelId());
-                            data.appName = text(n.AppInfo().DisplayInfo().DisplayName());
+                            if (const auto app = n.AppInfo()) {
+                                data.appId = text(app.AppUserModelId());
+                                if (const auto about = app.DisplayInfo()) data.appName = text(about.DisplayName());
+                            }
                         } catch (const winrt::hresult_error&) {
                         }
-                        if (const auto binding = n.Notification().Visual().GetBinding(toasts::KnownNotificationBindings::ToastGeneric())) {
+                        // One that was just dismissed is empty.
+                        const auto toast = n.Notification();
+                        const auto visual = toast ? toast.Visual() : nullptr;
+                        if (const auto binding = visual ? visual.GetBinding(toasts::KnownNotificationBindings::ToastGeneric()) : nullptr) {
                             QStringList lines;
                             for (const auto& line : binding.GetTextElements()) lines.append(text(line.Text()));
                             data.summary = lines.isEmpty() ? QString() : lines.takeFirst();
