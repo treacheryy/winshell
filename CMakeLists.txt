@@ -69,6 +69,7 @@ target_link_libraries(winshellcore PUBLIC
     user32 gdi32 dwrite shell32 shlwapi ole32 oleaut32 uuid propsys dwmapi advapi32 dxva2 wlanapi powrprof
     pdh iphlpapi ws2_32 d3d11 dxgi windowsapp wtsapi32 cfgmgr32 magnification winmm)
 
+set_source_files_properties(src/winshell.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/winshell.ico)
 # winshell is for terminals. winshellw has no console window, for autostart and shortcuts.
 foreach(name winshell winshellw)
     qt_add_executable(${name} src/main.cpp src/winshell.rc src/winshell.manifest)
