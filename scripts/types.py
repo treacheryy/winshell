@@ -155,7 +155,7 @@ for title, files in GROUPS:
     page.append(f"## {title}\n")
     for stem in files:
         if stem == "qml":
-            page += [described_qml(f) for f in sorted((ROOT / "src/qml").glob("*.qml")) if f.stem != "Notice"]
+            page += [described_qml(f) for f in sorted((ROOT / "src/qml").glob("*.qml")) if f.stem not in ("Notice", "Welcome")]
         page += [describe(t) for t in TYPES.values() if t["file"] == stem]
 missing = {t["file"] for t in TYPES.values()} - {f for _, files in GROUPS for f in files}
 assert not missing, f"Not in a group: {missing}"

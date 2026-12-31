@@ -13,7 +13,6 @@ Q_IMPORT_QML_PLUGIN(WinshellPlugin)
 static const QString HELP = QStringLiteral(R"(winshell %1
 
 winshell [options]             Run a shell
-winshell init [name]           Write the default shell to a folder of your own
 winshell reload                Load the files again
 winshell kill                  End the running shell
 winshell list                  Shells that are running
@@ -117,24 +116,6 @@ static int showLog(const QString& id, bool follow) {
 
 // Commands
 
-static int init(const QString& name) {
-    const QString folder = name.isEmpty() ? configs() : configs() + u'/' + name;
-    if (QFile::exists(folder + QStringLiteral("/shell.qml"))) return fail(QStringLiteral("There is a shell in %1 already").arg(QDir::toNativeSeparators(folder)));
-    // In the build folder it is one level up.
-    const QString here = QCoreApplication::applicationDirPath(), from = QDir::cleanPath(here + (QFile::exists(here + QStringLiteral("/shell/shell.qml")) ? QStringLiteral("/shell") : QStringLiteral("/../shell")));
-    if (!QFile::exists(from + QStringLiteral("/shell.qml"))) return fail(QStringLiteral("The folder shell next to winshell.exe is missing"));
-    for (QDirIterator it(from, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
-        const QString file = it.next(), to = folder + file.mid(from.size());
-        QDir().mkpath(QFileInfo(to).absolutePath());
-        if (!QFile::copy(file, to)) return fail(QStringLiteral("Could not write %1").arg(QDir::toNativeSeparators(to)));
-    }
-    // Lets editors complete and check the types of winshell.
-    QFile hints(folder + QStringLiteral("/.qmlls.ini"));
-    if (hints.open(QIODevice::WriteOnly)) hints.write(QStringLiteral("[General]\nno-cmake-calls=true\nbuildDir=\"%1/qml\"\nimportPaths=\"%1/qml\"\n").arg(QCoreApplication::applicationDirPath()).toUtf8());
-    print(STD_OUTPUT_HANDLE, QStringLiteral("Wrote %1\nRun it with: winshell%2\n").arg(QDir::toNativeSeparators(folder), name.isEmpty() ? QString() : QStringLiteral(" -c ") + name));
-    return 0;
-}
-
 static int autostart(const QString& what, const QString& file) {
     if (what.isEmpty()) {
         const QString now = Global::autostartCommand();
@@ -149,7 +130,6 @@ static int autostart(const QString& what, const QString& file) {
 static int command(const QStringList& words, QString id, bool picked, const QString& file) {
     const QString what = words[0];
     if (what == u"help") return print(STD_OUTPUT_HANDLE, HELP.arg(QStringLiteral(WINSHELL_VERSION))), 0;
-    if (what == u"init") return init(words.value(1));
     if (what == u"autostart") return autostart(words.value(1), file);
     const QStringList live = running();
     QJsonObject reply;
@@ -234,7 +214,7 @@ int main(int argc, char** argv) {
         return command(words, id, picked, file);
     }
 
-    if (!QFile::exists(file)) return fail(QStringLiteral("There is no %1\nTo start with the default shell: winshell init").arg(QDir::toNativeSeparators(file)));
+    if (picked && !QFile::exists(file)) return fail(QStringLiteral("There is no %1").arg(QDir::toNativeSeparators(file)));
     if (IpcServer::isTaken(pipeOf(id))) return fail(QStringLiteral("This shell runs already. End it with: winshell kill"));
     if (detach) {
         QCoreApplication app(argc, argv);
@@ -261,7 +241,7 @@ int main(int argc, char** argv) {
     qInstallMessageHandler(write);
 
     const IpcServer server(pipeOf(id));
-    Shell::instance()->start(QFileInfo(file).canonicalFilePath(), id, watch);
+    Shell::instance()->start(file, id, watch);
     const int code = QGuiApplication::exec();
     // Everything is put back by now. A normal exit lets the media controls of Windows call into a program that is half gone.
     logFile.close();

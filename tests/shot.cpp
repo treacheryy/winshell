@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
     QGuiApplication::setQuitOnLastWindowClosed(false);
     Away away;
     app.installNativeEventFilter(&away);
-    Shell::instance()->start(QFileInfo(QString::fromLocal8Bit(argv[1]) + QStringLiteral("/shell.qml")).canonicalFilePath(), QStringLiteral("shot"), false);
+    Shell::instance()->start(QFileInfo(QString::fromLocal8Bit(argv[1]) + QStringLiteral("/shell.qml")).absoluteFilePath(), QStringLiteral("shot"), false);
     int round = 0;
     const auto shoot = [&] {
         int n = 0;

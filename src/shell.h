@@ -61,7 +61,7 @@ public:
     static Shell* instance();
     /// Sets the environment that lines such as `//@ pragma Env NAME=value` at the top of shell.qml ask for. Before there's a QGuiApplication.
     static void readPragmas(const QString& file);
-    /// `id` names its folders for data.
+    /// `id` names its folders for data. Without the file there is a welcome until someone writes it.
     void start(const QString& file, const QString& id, bool watch);
     void reload(bool hard);
     QString file() const { return m_file; }
@@ -84,6 +84,7 @@ private:
     std::unique_ptr<FolderWatch> m_watch;
     QTimer m_later;
     std::unique_ptr<QQmlEngine> m_noticeEngine;
+    std::unique_ptr<QObject> m_welcome;
     QPointer<QObject> m_notice;
     void loadFonts();
     QSet<QString> m_fonts;
@@ -138,7 +139,8 @@ public:
 
     /// `hard` also forgets what PersistentProperties kept.
     Q_INVOKABLE void reload(bool hard = false);
-    Q_INVOKABLE void quit() { QCoreApplication::quit(); }
+    // What calls it goes with the shell, so it has to be done first.
+    Q_INVOKABLE void quit() { QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection); }
     Q_INVOKABLE QVariant env(const QString& name) const;
     /// A list of program and arguments, or `{ command, workingDirectory, environment }`. It outlives the shell.
     Q_INVOKABLE void execDetached(const QVariant& command) const;

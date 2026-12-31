@@ -2,7 +2,7 @@
 
 A shell is a folder with a `shell.qml` in it. winshell loads the file, and everything that is in there exists while it runs. QML itself is explained in the [documentation of Qt](https://doc.qt.io/qt-6/qmlreference.html), this page is about what winshell adds.
 
-Start with an empty one:
+There is none at first:
 
 ```
 mkdir ~\.config\winshell
@@ -270,7 +270,14 @@ Arguments arrive as text and turn into the types the function names. That way an
 
 ## Editor
 
-`winshell init` puts a `.qmlls.ini` next to the shell. Editors with the QML language server, such as VS Code with the Qt extension, then complete and check the types of winshell.
+Editors with the QML language server, such as VS Code with the Qt extension, complete and check the types of winshell with a `.qmlls.ini` next to your `shell.qml`. The paths are those of the folder `qml` next to `winshell.exe`:
+
+```
+[General]
+no-cmake-calls=true
+buildDir="C:/winshell/qml"
+importPaths="C:/winshell/qml"
+```
 
 ## When something is off
 

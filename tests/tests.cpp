@@ -186,11 +186,10 @@ private Q_SLOTS:
     }
 
     void fontsLoad() {
-        const auto file = [](const char* name) { return QFileInfo(QStringLiteral(__FILE__)).absolutePath() + QStringLiteral("/../shell/") + QString::fromLatin1(name); };
-        const int id = engine::addFont(file("fonts/SpaceGrotesk.ttf"));
+        const int id = engine::addFont(QStringLiteral("C:/Windows/Fonts/consola.ttf"));
         QVERIFY(id >= 0);
-        QCOMPARE(QFontDatabase::applicationFontFamilies(id).value(0), QStringLiteral("Space Grotesk"));
-        QVERIFY(engine::addFont(file("shell.qml")) < 0);
+        QCOMPARE(QFontDatabase::applicationFontFamilies(id).value(0), QStringLiteral("Consolas"));
+        QVERIFY(engine::addFont(QStringLiteral(__FILE__)) < 0);
     }
 
     void windowsPlaceTheirItems() {

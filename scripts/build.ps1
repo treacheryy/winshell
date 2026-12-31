@@ -30,10 +30,10 @@ New-Item dist\qml\Winshell -ItemType Directory | Out-Null
 Copy-Item build\winshell.exe, build\winshellw.exe dist
 # For editors, the programs have it built in.
 Copy-Item build\qml\Winshell\* dist\qml\Winshell -Include qmldir, *.qmltypes, *.qml
-windeployqt --release --no-translations --no-compiler-runtime --qmldir shell --qmldir scripts dist\winshell.exe | Out-Null
+windeployqt --release --no-translations --no-compiler-runtime --qmldir src\qml --qmldir scripts dist\winshell.exe | Out-Null
 $runtime = Get-ChildItem "$studio\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Sort-Object { [version]($_.FullName -replace '.*\\MSVC\\([\d.]+)\\.*', '$1') } | Select-Object -Last 1
 Copy-Item "$runtime\*.dll" dist
-Copy-Item LICENSE, README.md, docs, examples, shell dist -Recurse
+Copy-Item LICENSE, README.md, docs dist -Recurse
 
 $size = (Get-ChildItem dist -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 "dist, {0:n0} MB" -f $size

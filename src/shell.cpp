@@ -165,7 +165,7 @@ Shell* Shell::instance() {
 }
 
 void Shell::start(const QString& file, const QString& id, bool watch) {
-    m_file = file;
+    m_file = QFile::exists(file) ? QFileInfo(file).canonicalFilePath() : file;
     m_id = id;
     registerQuickshell();
     // Lists the programs in the background meanwhile.
@@ -178,10 +178,29 @@ void Shell::start(const QString& file, const QString& id, bool watch) {
         m_watch.reset();
         m_current.reset();
         delete m_notice;
+        m_welcome.reset();
         m_noticeEngine.reset();
     });
-    setWatching(watch);
-    reload(false);
+    if (QFile::exists(m_file)) {
+        setWatching(watch);
+        reload(false);
+        return;
+    }
+    qInfo().noquote() << "There is no" << QDir::toNativeSeparators(m_file);
+    m_noticeEngine = std::make_unique<QQmlEngine>();
+    QQmlComponent component(m_noticeEngine.get(), QUrl(QStringLiteral("qrc:/winshell/Welcome.qml")));
+    m_welcome.reset(component.create());
+    if (!m_welcome) qWarning() << component.errorString();
+    // shortcut: `pragma Env` in it counts from the next start on, that needs a new process.
+    auto* wait = new QTimer(this);
+    connect(wait, &QTimer::timeout, this, [this, wait, watch] {
+        if (!QFile::exists(m_file)) return;
+        wait->deleteLater();
+        m_welcome.reset();
+        setWatching(watch);
+        reload(false);
+    });
+    wait->start(500);
 }
 
 void Shell::setWatching(bool watching) {

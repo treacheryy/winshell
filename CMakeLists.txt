@@ -56,7 +56,7 @@ qt_add_qml_module(winshellcore
         src/qml/WrapperRectangle.qml
         src/qml/WrapperMouseArea.qml
 )
-qt_add_resources(winshellcore internal PREFIX /winshell BASE src/qml FILES src/qml/Notice.qml)
+qt_add_resources(winshellcore internal PREFIX /winshell BASE src/qml FILES src/qml/Notice.qml src/qml/Welcome.qml src/qml/winshell.svg)
 
 target_include_directories(winshellcore PUBLIC src)
 target_precompile_headers(winshellcore PRIVATE src/pch.h)
