@@ -183,7 +183,7 @@ To start something and forget it: `Winshell.execDetached(["notepad"])`, or `Wins
 
 Files next to each other see each other. Larger shells use folders, and every folder is a module: `import qs.modules.bar` brings in the files of `modules/bar`, wherever the import is written.
 
-Fonts in a folder called `fonts` work by their name and need no installing. A symbol that the font of a text doesn't have is looked for in them as well.
+Fonts in a folder called `fonts` work by their name and need no installing. A symbol that the font of a text doesn't have is looked for in them as well. They stay open while the shell runs, so end it before you overwrite one.
 
 A picture in a folder called `icons` takes the place of the icon of a program, in everything that shows icons. Name it after the program or its app id:
 

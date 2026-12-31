@@ -48,6 +48,7 @@ qt_add_qml_module(winshellcore
         src/spectrum.h src/spectrum.cpp
         src/snapshot.h src/snapshot.cpp
         src/compat.h src/compat.cpp
+        src/engine.h src/engine.cpp
     QML_FILES
         src/qml/IconImage.qml
         src/qml/ClippingRectangle.qml
@@ -65,7 +66,7 @@ target_compile_definitions(winshellcore PUBLIC
 target_compile_options(winshellcore PUBLIC /utf-8 /permissive- /W3 /EHsc /MP)
 target_link_libraries(winshellcore PUBLIC
     Qt6::Quick Qt6::QuickControls2 Qt6::Svg Qt6::Network Qt6::GuiPrivate
-    user32 gdi32 shell32 shlwapi ole32 oleaut32 uuid propsys dwmapi advapi32 dxva2 wlanapi powrprof
+    user32 gdi32 dwrite shell32 shlwapi ole32 oleaut32 uuid propsys dwmapi advapi32 dxva2 wlanapi powrprof
     pdh iphlpapi ws2_32 d3d11 dxgi windowsapp wtsapi32 cfgmgr32 magnification winmm)
 
 # winshell is for terminals. winshellw has no console window, for autostart and shortcuts.

@@ -6,6 +6,7 @@
 
 #include <QQuickStyle>
 
+#include "engine.h"
 #include "shell.h"
 #include "window.h"
 
@@ -29,6 +30,7 @@ int main(int argc, char** argv) {
     if (argc < 4) return 1;
     Shell::readPragmas(QString::fromLocal8Bit(argv[1]) + QStringLiteral("/shell.qml"));
     QQuickWindow::setDefaultAlphaBuffer(true);
+    engine::slim();
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
     QGuiApplication::setQuitOnLastWindowClosed(false);

@@ -218,16 +218,19 @@ ToplevelManager::ToplevelManager() {
 
     static const QPair<DWORD, DWORD> ranges[] = {
         {EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND}, {EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND}, {EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND},
-        {EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE}, {EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE}, {EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED}};
+        {EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE}, {EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE}, {EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED}};
     for (const auto& [from, to] : ranges) SetWinEventHook(from, to, nullptr, heard, 0, 0, WINEVENT_OUTOFCONTEXT);
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
         for (Toplevel* t : std::as_const(m_known)) t->restore();
     });
 }
 
-void CALLBACK ToplevelManager::heard(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD) {
-    // Carets, scroll bars and the cursor move all the time.
-    if (window && object == OBJID_WINDOW && child == CHILDID_SELF) manager->handle(event, window);
+void CALLBACK ToplevelManager::heard(HWINEVENTHOOK hook, DWORD event, HWND window, LONG object, LONG child, DWORD, DWORD) {
+    // Carets and scroll bars move all the time.
+    if (!window || object != OBJID_WINDOW || child != CHILDID_SELF) return;
+    // Windows of one thread hear each other.
+    if (const Toplevel* known = manager->find(window); event == EVENT_OBJECT_LOCATIONCHANGE && (!known || known->m_moves != hook)) return;
+    manager->handle(event, window);
 }
 
 void ToplevelManager::handle(DWORD event, HWND window) {
@@ -306,12 +309,15 @@ void ToplevelManager::consider(HWND window) {
         return;
     }
     m_known.insert(window, toplevel);
+    // From all threads at once it would come with every step of the mouse too.
+    toplevel->m_moves = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, heard, 0, GetWindowThreadProcessId(window, nullptr), WINEVENT_OUTOFCONTEXT);
     (isOverlay(toplevel) ? m_overlayModel : m_model).append(toplevel);
 }
 
 void ToplevelManager::drop(HWND window) {
     Toplevel* toplevel = m_known.take(window);
     if (!toplevel) return;
+    UnhookWinEvent(toplevel->m_moves);
     if (m_active == toplevel) {
         m_active = nullptr;
         Q_EMIT activeToplevelChanged();

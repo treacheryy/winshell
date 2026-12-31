@@ -3,6 +3,7 @@
 #include <QQuickStyle>
 #include <shellapi.h>
 
+#include "engine.h"
 #include "ipc.h"
 #include "shell.h"
 #include "system.h"
@@ -248,6 +249,7 @@ int main(int argc, char** argv) {
 
     Shell::readPragmas(file);
     QQuickWindow::setDefaultAlphaBuffer(true);
+    engine::slim();
     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE")) QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
     QGuiApplication::setQuitOnLastWindowClosed(false);

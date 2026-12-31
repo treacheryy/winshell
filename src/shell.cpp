@@ -5,6 +5,7 @@
 
 #include "apps.h"
 #include "compat.h"
+#include "engine.h"
 #include "file.h"
 #include "icons.h"
 #include "ipc.h"
@@ -201,7 +202,7 @@ void Shell::loadFonts() {
         const QString file = it.next();
         if (m_fonts.contains(file)) continue;
         m_fonts.insert(file);
-        const int id = QFontDatabase::addApplicationFont(file);
+        const int id = engine::addFont(file);
         if (id < 0) qWarning().noquote() << "Not a font:" << QDir::toNativeSeparators(file);
         else qInfo().noquote() << "Font" << QFontDatabase::applicationFontFamilies(id).join(QStringLiteral(", "));
         if (id >= 0) m_symbols.append(QFontDatabase::applicationFontFamilies(id).first());

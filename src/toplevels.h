@@ -109,8 +109,10 @@ Q_SIGNALS:
     void closed();
 
 private:
+    friend class ToplevelManager;
     void paint(QColor& part, DWORD attribute, const QColor& color);
     HWND m_window;
+    HWINEVENTHOOK m_moves = nullptr;
     DWORD m_pid;
     QString m_appId, m_path, m_title;
     QPointer<Workspace> m_workspace;

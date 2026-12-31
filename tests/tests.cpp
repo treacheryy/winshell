@@ -3,6 +3,7 @@
 #include <QtTest>
 
 #include "colors.h"
+#include "engine.h"
 #include "system.h"
 #include "file.h"
 #include "icons.h"
@@ -160,6 +161,36 @@ private Q_SLOTS:
         DestroyWindow(helper);
         QVERIFY(one);
         QVERIFY(!other);
+    }
+
+    void windowsTellWhenTheyMove() {
+        const auto open = [] {
+            const HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, L"Static", L"mover", WS_POPUP, 30000, 0, 16, 16, nullptr, nullptr, nullptr, nullptr);
+            ShowWindow(window, SW_SHOWNOACTIVATE);
+            return window;
+        };
+        const HWND moved = open(), still = open();
+        auto* manager = ToplevelManager::instance();
+        manager->setOverlays({QDir::toNativeSeparators(QCoreApplication::applicationFilePath())});
+        const Toplevel *one = manager->find(moved), *other = manager->find(still);
+        QVERIFY(one && other);
+        QCoreApplication::processEvents();
+        QSignalSpy hears(one, &Toplevel::geometryChanged), silent(other, &Toplevel::geometryChanged);
+        SetWindowPos(moved, nullptr, 30100, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        QTRY_COMPARE(hears.count(), 1);
+        QCOMPARE(silent.count(), 0);
+        DestroyWindow(moved);
+        DestroyWindow(still);
+        QTRY_VERIFY(!manager->find(moved));
+        manager->setOverlays({});
+    }
+
+    void fontsLoad() {
+        const auto file = [](const char* name) { return QFileInfo(QStringLiteral(__FILE__)).absolutePath() + QStringLiteral("/../shell/") + QString::fromLatin1(name); };
+        const int id = engine::addFont(file("fonts/SpaceGrotesk.ttf"));
+        QVERIFY(id >= 0);
+        QCOMPARE(QFontDatabase::applicationFontFamilies(id).value(0), QStringLiteral("Space Grotesk"));
+        QVERIFY(engine::addFont(file("shell.qml")) < 0);
     }
 
     void windowsPlaceTheirItems() {

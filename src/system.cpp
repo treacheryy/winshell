@@ -206,9 +206,12 @@ void WindowsTheme::setWallpaper(const QString& given, ShellScreen* screen) {
 // Explorer
 
 HWND Explorer::taskbar() {
+    // Asked for with every message to the tray. Explorer makes a new one when it restarts.
+    static std::atomic<HWND> last = nullptr;
+    if (IsWindow(last)) return last;
     HWND window = nullptr;
     while ((window = FindWindowExW(nullptr, window, L"Shell_TrayWnd", nullptr)))
-        if (QFileInfo(processPath(processOf(window))).fileName().compare(u"explorer.exe", Qt::CaseInsensitive) == 0) return window;
+        if (QFileInfo(processPath(processOf(window))).fileName().compare(u"explorer.exe", Qt::CaseInsensitive) == 0) return last = window;
     return nullptr;
 }
 
