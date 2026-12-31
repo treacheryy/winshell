@@ -101,6 +101,8 @@ void PanelWindow::showAt(const QRect& rect) {
     setFlag(Qt::WindowDoesNotAcceptFocus, !takesFocus());
     if (!back) pose(m_motion == PanelMotion::None ? motion::Pose{1, 1} : motion::Pose{});
     QQuickWindow::setVisible(true);
+    // Windows would have the topmost one drawn first. This keeps them in order, and the bars come before the rest.
+    UpdateWindow(hwnd());
     style();
     restack();
     if (exclusive) activate();
@@ -292,7 +294,10 @@ void PanelLayout::release(HWND bar) {
     DestroyWindow(bar);
 }
 
-static constexpr int CHECK_AFTER = 1000;
+/// How long Explorer gets to make room. Right after signing in it can be busy for a long time.
+static int patience(int tries) {
+    return 1000 << qMin(tries, 6);
+}
 
 int PanelLayout::reserve(ShellScreen* screen, layout::Edge edge, int length) {
     const HMONITOR monitor = screen->monitor();
@@ -315,6 +320,8 @@ int PanelLayout::reserve(ShellScreen* screen, layout::Edge edge, int length) {
         m_strips.erase(known);
         return qMax(0, inset(work) - own);
     }
+    // Explorer makes the room. Asked while it starts it would keep us waiting.
+    if (!Native::instance()->hasTaskbar()) return 0;
     // A window of its own holds the space, so the panels can come and go in a reload without anything moving.
     if (known == m_strips.end()) {
         const HWND window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"WinshellSpace", L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
@@ -326,10 +333,10 @@ int PanelLayout::reserve(ShellScreen* screen, layout::Edge edge, int length) {
     Strip& own = *known;
     APPBARDATA data = barData(own.window);
     // Explorer can lose what was set while it puts its taskbars away, on the second monitor above all.
-    if (own.length == length && own.since.hasExpired(CHECK_AFTER)) {
+    if (own.length == length && own.since.hasExpired(patience(own.tries))) {
         if (inset(work) >= inset(own.rect)) {
             own.tries = 0;
-        } else if (own.tries < 5) {
+        } else {
             own.tries++;
             own.length = 0;
             SHAppBarMessage(ABM_REMOVE, &data);
@@ -347,7 +354,7 @@ int PanelLayout::reserve(ShellScreen* screen, layout::Edge edge, int length) {
         own.rect = data.rc;
         own.length = length;
         own.since.start();
-        QTimer::singleShot(CHECK_AFTER + 100, this, &PanelLayout::schedule);
+        QTimer::singleShot(patience(own.tries) + 100, this, &PanelLayout::schedule);
     }
     return qMax(0, inset(own.rect) - length);
 }

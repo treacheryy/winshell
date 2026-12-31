@@ -144,6 +144,7 @@ Q_SIGNALS:
 
 private:
     enum Part { TrackPart = 1, PlaybackPart = 2, TimelinePart = 4 };
+    void begin();
     void list();
     void read(const QString& id, int parts);
     MediaPlayer* find(const QString& id) const;

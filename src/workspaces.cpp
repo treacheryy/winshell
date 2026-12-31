@@ -57,9 +57,10 @@ struct DesktopCom {
     ComPtr<IApplicationViewCollection> views;
 
     void connect() {
+        manager.Reset();
         internal.Reset();
         views.Reset();
-        if (!manager) CoCreateInstance(CLSID_VirtualDesktopManager, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&manager));
+        CoCreateInstance(CLSID_VirtualDesktopManager, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&manager));
         ComPtr<IServiceProvider> shell;
         if (FAILED(CoCreateInstance(ImmersiveShell, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&shell)))) return;
         shell->QueryService(ManagerInternal, IID_PPV_ARGS(&internal));
@@ -109,6 +110,12 @@ Workspaces::Workspaces() : m_com(std::make_shared<DesktopCom>()) {
         ToplevelManager::instance()->refreshWorkspaces();
     });
     RegOpenKeyExW(HKEY_CURRENT_USER, KEY.section(u'\\', 1).toStdWString().c_str(), 0, KEY_NOTIFY, &m_key);
+    // It wasn't there yet, or started again.
+    connect(Native::instance(), &Native::taskbarCreated, this, [this] {
+        m_com->connect();
+        read();
+        ToplevelManager::instance()->refreshWorkspaces();
+    }, Qt::QueuedConnection);
     arm();
     read();
 }

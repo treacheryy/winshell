@@ -43,14 +43,17 @@ void Power::read() {
         m_now = now;
         Q_EMIT changed();
     }
-    GUID mode{};
-    static const auto get = overlay<DWORD(WINAPI*)(GUID*)>("PowerGetEffectiveOverlayScheme");
-    if (get) get(&mode);
-    const PowerProfile::Enum profile = mode == SAVER ? PowerProfile::PowerSaver : mode == FAST ? PowerProfile::Performance : PowerProfile::Balanced;
-    if (profile != m_profile) {
-        m_profile = profile;
-        Q_EMIT profileChanged();
-    }
+    // Another process answers this, not always at once.
+    QThreadPool::globalInstance()->start([this] {
+        GUID mode{};
+        static const auto get = overlay<DWORD(WINAPI*)(GUID*)>("PowerGetEffectiveOverlayScheme");
+        if (get) get(&mode);
+        queue(this, [this, profile = mode == SAVER ? PowerProfile::PowerSaver : mode == FAST ? PowerProfile::Performance : PowerProfile::Balanced] {
+            if (profile == m_profile) return;
+            m_profile = profile;
+            Q_EMIT profileChanged();
+        });
+    });
 }
 
 void Power::setProfile(PowerProfile::Enum profile) {

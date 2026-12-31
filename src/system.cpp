@@ -18,16 +18,36 @@ using Microsoft::WRL::ComPtr;
 
 // SystemStats
 
-SystemStats::SystemStats(QObject* parent) : QObject(parent) {
+/// Opening the counters of Windows takes a quarter of a second, so another thread does all of it.
+struct SystemStats::Gpu {
+    HANDLE query = nullptr, counter = nullptr;
+    std::atomic<bool> busy = false;
+    std::atomic<qreal> load = 0;
+
+    ~Gpu() {
+        if (query) PdhCloseQuery(query);
+    }
+    void measure() {
+        if (!query && !PdhOpenQueryW(nullptr, 0, &query)) PdhAddEnglishCounterW(query, L"\\GPU Engine(*)\\Utilization Percentage", 0, &counter);
+        DWORD size = 0, count = 0;
+        if (!counter || PdhCollectQueryData(query) || PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &size, &count, nullptr) != PDH_MORE_DATA) return;
+        std::vector<char> buffer(size);
+        auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buffer.data());
+        if (PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &size, &count, items)) return;
+        // One for each program and engine. Those of an engine add up.
+        QHash<QString, double> engines;
+        for (DWORD i = 0; i < count; i++) engines[QString::fromWCharArray(items[i].szName).section(QStringLiteral("_luid"), 1)] += items[i].FmtValue.doubleValue;
+        double most = 0;
+        for (const double one : std::as_const(engines)) most = qMax(most, one);
+        load = qBound(0.0, most / 100, 1.0);
+    }
+};
+
+SystemStats::SystemStats(QObject* parent) : QObject(parent), m_load(std::make_shared<Gpu>()) {
     m_timer.setInterval(2000);
     connect(&m_timer, &QTimer::timeout, this, &SystemStats::measure);
-    if (!PdhOpenQueryW(nullptr, 0, &m_query)) PdhAddEnglishCounterW(m_query, L"\\GPU Engine(*)\\Utilization Percentage", 0, &m_counter);
     measure();
     m_timer.start();
-}
-
-SystemStats::~SystemStats() {
-    if (m_query) PdhCloseQuery(m_query);
 }
 
 void SystemStats::setInterval(int interval) {
@@ -86,19 +106,13 @@ void SystemStats::measure() {
         m_out = out;
     }
 
-    DWORD size = 0, count = 0;
-    if (m_counter && !PdhCollectQueryData(m_query) && PdhGetFormattedCounterArrayW(m_counter, PDH_FMT_DOUBLE, &size, &count, nullptr) == PDH_MORE_DATA) {
-        std::vector<char> buffer(size);
-        auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buffer.data());
-        if (!PdhGetFormattedCounterArrayW(m_counter, PDH_FMT_DOUBLE, &size, &count, items)) {
-            // One for each program and engine. Those of an engine add up.
-            QHash<QString, double> engines;
-            for (DWORD i = 0; i < count; i++) engines[QString::fromWCharArray(items[i].szName).section(QStringLiteral("_luid"), 1)] += items[i].FmtValue.doubleValue;
-            double most = 0;
-            for (const double load : std::as_const(engines)) most = qMax(most, load);
-            m_gpu = qBound(0.0, most / 100, 1.0);
-        }
-    }
+    // What the last round found, this one ends later.
+    m_gpu = m_load->load;
+    if (!m_load->busy.exchange(true))
+        QThreadPool::globalInstance()->start([load = m_load] {
+            load->measure();
+            load->busy = false;
+        });
     m_uptime = GetTickCount64() / 1000.0;
     Q_EMIT updated();
 }
@@ -115,6 +129,8 @@ WindowsTheme::WindowsTheme() {
     later->setInterval(100);
     connect(later, &QTimer::timeout, this, &WindowsTheme::read);
     connect(Native::instance(), &Native::settingChanged, later, qOverload<>(&QTimer::start));
+    // Explorer is the one that knows the wallpaper.
+    connect(Native::instance(), &Native::taskbarCreated, later, qOverload<>(&QTimer::start));
     // It says nothing about a wallpaper set through IDesktopWallpaper.
     auto* picture = new RegistryValue(this);
     picture->setKey(QStringLiteral("HKCU\\Control Panel\\Desktop"));
@@ -233,7 +249,7 @@ Explorer::Explorer() {
     m_again.setInterval(400);
     connect(&m_again, &QTimer::timeout, this, [] { show(false); });
     connect(Native::instance(), &Native::taskbarCreated, this, [this] {
-        if (!m_taskbar) setBarState(ABS_AUTOHIDE);
+        if (!m_taskbar) hide();
     });
     connect(qApp, &QCoreApplication::aboutToQuit, this, [this] { setTaskbarVisible(true); });
 }
@@ -243,19 +259,25 @@ void Explorer::setTaskbarVisible(bool visible) {
     m_taskbar = visible;
     if (visible) {
         m_again.stop();
-        setBarState(m_state);
+        if (m_state >= 0) setBarState(std::exchange(m_state, -1));
         show(true);
     } else {
-        APPBARDATA data{.cbSize = sizeof data};
-        m_state = int(SHAppBarMessage(ABM_GETSTATE, &data));
-        if (!m_guarded) m_guarded = QProcess::startDetached(QCoreApplication::applicationDirPath() + QStringLiteral("/winshellw.exe"), {QStringLiteral("--guard"), QString::number(GetCurrentProcessId()), QString::number(m_state)});
-        if (!m_guarded) qWarning() << "The taskbar would not come back after a crash, winshellw.exe is missing";
-        // Hidden by itself it gives its space back.
-        setBarState(ABS_AUTOHIDE);
-        show(false);
+        hide();
         m_again.start();
     }
     Q_EMIT taskbarVisibleChanged();
+}
+
+void Explorer::hide() {
+    if (!Native::instance()->hasTaskbar()) return;
+    APPBARDATA data{.cbSize = sizeof data};
+    // After a crash of Explorer it's already the one set here.
+    if (m_state < 0) m_state = int(SHAppBarMessage(ABM_GETSTATE, &data));
+    if (!m_guarded) m_guarded = QProcess::startDetached(QCoreApplication::applicationDirPath() + QStringLiteral("/winshellw.exe"), {QStringLiteral("--guard"), QString::number(GetCurrentProcessId()), QString::number(m_state)});
+    if (!m_guarded) qWarning() << "The taskbar would not come back after a crash, winshellw.exe is missing";
+    // Hidden by itself it gives its space back.
+    setBarState(ABS_AUTOHIDE);
+    show(false);
 }
 
 int Explorer::guard(DWORD pid, int state) {

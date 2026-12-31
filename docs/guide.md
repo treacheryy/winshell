@@ -116,7 +116,7 @@ PopupWindow {
 
 `FloatingWindow` is a window like that of any program, for settings and the like. `titleBar: false` draws your content up to the top edge and keeps the three buttons, `buttons: false` leaves them out too, `backdrop: Backdrop.Mica` gives it the look of the Settings app.
 
-A window that is rarely open belongs in a `LazyLoader`, which makes it when `active` turns true.
+A window that is rarely open belongs in a `LazyLoader`, which makes it when `active` turns true. With `source` in place of the component its files aren't read before that either, and `loading: true` reads them in the background. That way the bar is there first when you sign in.
 
 ## Windows of other programs
 

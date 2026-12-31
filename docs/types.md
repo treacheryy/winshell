@@ -21,7 +21,7 @@ The shell itself, its folders, and what fits nowhere else. Singleton.
 | `cacheDir` | `string`, read only |  |
 | `workingDirectory` | `string` |  |
 | `watchFiles` | `bool` | Loads the shell again when one of its files changes. |
-| `autostart` | `bool` | Starts this shell with Windows. |
+| `autostart` | `bool` | Starts this shell when you sign in, with a task in the Task Scheduler. |
 | `clipboardText` | `string` |  |
 | `reload(hard?: bool)` |  | `hard` also forgets what PersistentProperties kept. |
 | `quit()` |  |  |

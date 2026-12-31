@@ -128,6 +128,8 @@ QObject* LazyLoader::item() {
     if (m_incubator && m_incubator->isLoading()) {
         m_incubator->forceCompletion();
         finish(m_incubator->object());
+    } else if (isLoading()) {
+        begin(false);
     }
     return m_item;
 }
@@ -141,18 +143,36 @@ void LazyLoader::setActive(bool active) {
 }
 
 void LazyLoader::setLoading(bool loading) {
+    const bool was = isLoading();
     m_wantLoading = loading;
     if (!m_complete) return;
     if (loading && !m_item && !m_incubator) begin(true);
-    if (!loading && m_incubator) {
-        m_incubator.reset();
-        Q_EMIT loadingChanged();
-    }
+    if (!loading) m_incubator.reset();
+    if (was && !loading) Q_EMIT loadingChanged();
+}
+
+bool LazyLoader::isLoading() const {
+    return m_incubator || (m_wantLoading && m_component && m_component->isLoading());
 }
 
 void LazyLoader::begin(bool async) {
-    if (!m_component && !m_source.isEmpty()) m_component = new QQmlComponent(qmlEngine(this), qmlContext(this)->resolvedUrl(m_source), this);
+    const auto load = [&] { m_component = new QQmlComponent(qmlEngine(this), qmlContext(this)->resolvedUrl(m_source), async ? QQmlComponent::Asynchronous : QQmlComponent::PreferSynchronous, this); };
+    if (!m_component && !m_source.isEmpty()) load();
     if (!m_component) return;
+    if (m_component->isLoading() && !async) {
+        // Another one that waits for the file.
+        delete m_component;
+        load();
+    }
+    if (m_component->isLoading()) {
+        connect(m_component, &QQmlComponent::statusChanged, this, &LazyLoader::read, Qt::UniqueConnection);
+        Q_EMIT loadingChanged();
+        return;
+    }
+    if (m_component->isError()) {
+        for (const QQmlError& error : m_component->errors()) qWarning().noquote() << error.toString();
+        return;
+    }
     QQmlContext* context = m_component->creationContext() ? m_component->creationContext() : qmlContext(this);
     if (async) {
         m_incubator = std::make_unique<Incubator>(this);
@@ -170,6 +190,12 @@ void LazyLoader::begin(bool async) {
     finish(item);
 }
 
+void LazyLoader::read() {
+    if (!m_wantLoading || m_item || m_incubator) return;
+    begin(true);
+    if (!isLoading()) Q_EMIT loadingChanged();
+}
+
 void LazyLoader::finish(QObject* item) {
     if (m_item == item) return;
     const bool wasLoading = m_incubator != nullptr;
@@ -181,10 +207,7 @@ void LazyLoader::finish(QObject* item) {
 }
 
 void LazyLoader::clear() {
-    if (m_incubator) {
-        m_incubator.reset();
-        Q_EMIT loadingChanged();
-    }
+    setLoading(false);
     if (!m_item) return;
     m_item->deleteLater();
     m_item = nullptr;

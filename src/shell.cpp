@@ -1,7 +1,11 @@
 #include "shell.h"
 
 #include <mmsystem.h>
+#define SECURITY_WIN32
+#include <security.h>
 #include <shellapi.h>
+#include <taskschd.h>
+#include <wrl/client.h>
 
 #include "apps.h"
 #include "compat.h"
@@ -12,6 +16,8 @@
 #include "keys.h"
 #include "panel.h"
 #include "tray.h"
+
+using Microsoft::WRL::ComPtr;
 
 // Loads components that ask for it in the background, a few milliseconds at a time.
 class Incubation : public QObject, public QQmlIncubationController {
@@ -34,6 +40,24 @@ private:
 
 // Folders
 
+Folders::Folders(const QString& shell) : m_shell(shell), m_written(storage()) {}
+
+// The virus scanner takes 5 ms for every text file that is opened for the first time after Windows started. It does
+// many at once though.
+void Folders::readAhead() {
+    std::thread([] {
+        QStringList files;
+        for (const QString& folder : {storage(), QFileInfo(processPath(GetCurrentProcessId())).path() + QStringLiteral("/qml")})
+            for (QDirIterator it(folder, {QStringLiteral("qmldir")}, QDir::Files, QDirIterator::Subdirectories); it.hasNext();) files.append(it.next());
+        const auto next = std::make_shared<std::atomic<qsizetype>>(0);
+        for (int i = 0; i < 8; i++)
+            std::thread([files, next] {
+                for (qsizetype at; (at = (*next)++) < files.size();)
+                    if (QFile file(files[at]); file.open(QIODevice::ReadOnly)) file.readAll();
+            }).detach();
+    }).detach();
+}
+
 QUrl Folders::intercept(const QUrl& url, DataType type) {
     // A path of Windows looks like a url whose scheme is the drive. With this it works for pictures too.
     if (type == UrlString && url.scheme().size() == 1) return QUrl::fromLocalFile(QUrl::fromPercentEncoding(url.toEncoded()));
@@ -52,17 +76,27 @@ QUrl Folders::intercept(const QUrl& url, DataType type) {
         if (!folder.exists()) return answer;
         lines = "module " + QString(module).replace(u'/', u'.').toUtf8() + "\nprefer " + folder.path().toUtf8() + "/\n";
     }
-    for (const QFileInfo& info : folder.entryInfoList({QStringLiteral("*.qml")}, QDir::Files)) {
+    const QFileInfoList files = folder.entryInfoList({QStringLiteral("*.qml")}, QDir::Files);
+    if (files.isEmpty() && !own) return answer;
+    // The answer is kept for as long as the folder looks the same from outside, so that the files stay closed.
+    QCryptographicHash state(QCryptographicHash::Sha1);
+    for (const QFileInfo& info : files) state.addData(QStringLiteral("%1 %2 %3\n").arg(info.fileName()).arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch()).toUtf8());
+    const QByteArray first = "# 1 " + state.result().toHex() + '\n';
+    const QString place = m_written + u'/' + QString::fromLatin1(QCryptographicHash::hash((own ? "qs " : "") + folder.path().toUtf8(), QCryptographicHash::Sha1).toHex()) + QStringLiteral("/qmldir");
+    if (QFile kept(place); kept.open(QIODevice::ReadOnly) && kept.readLine() == first) {
+        if (!kept.atEnd()) answer = QUrl::fromLocalFile(place);
+        return answer;
+    }
+    for (const QFileInfo& info : files) {
         QFile file(info.filePath());
         static const QRegularExpression pragma(QStringLiteral(R"(^\s*pragma\s+Singleton\b)"), QRegularExpression::MultilineOption);
         if (info.baseName().isEmpty() || !info.baseName()[0].isUpper() || !file.open(QIODevice::ReadOnly)) continue;
         const bool single = pragma.match(QString::fromUtf8(file.read(4096))).hasMatch();
         if (single || own) lines += (single ? "singleton " : "") + info.completeBaseName().toUtf8() + " 1.0 " + info.fileName().toUtf8() + '\n';
     }
-    if (lines.isEmpty()) return answer;
-    const QString place = m_written.filePath(QString::number(m_known.size()));
-    QFile file(place + QStringLiteral("/qmldir"));
-    if (QDir().mkpath(place) && file.open(QIODevice::WriteOnly) && file.write(lines) == lines.size()) answer = QUrl::fromLocalFile(file.fileName());
+    QDir().mkpath(QFileInfo(place).path());
+    QSaveFile file(place);
+    if (file.open(QIODevice::WriteOnly) && file.write(first + lines) >= 0 && file.commit() && !lines.isEmpty()) answer = QUrl::fromLocalFile(place);
     return answer;
 }
 
@@ -168,6 +202,9 @@ void Shell::start(const QString& file, const QString& id, bool watch) {
     m_file = QFile::exists(file) ? QFileInfo(file).canonicalFilePath() : file;
     m_id = id;
     registerQuickshell();
+    // Right after signing in everything starts at once.
+    SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+    QTimer::singleShot(10000, this, [] { SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS); });
     // Lists the programs in the background meanwhile.
     DesktopEntries::instance();
     m_later.setSingleShot(true);
@@ -292,21 +329,86 @@ void Global::setWatchFiles(bool on) {
     Q_EMIT watchFilesChanged();
 }
 
+// A task starts with the sign-in, even before Explorer. Explorer goes through the Run key one program after the other
+// and only once it's done itself, so that is for when Windows takes no task.
 static const QString RUN = QStringLiteral("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+static const QString TASK = QStringLiteral(R"(<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><LogonTrigger><UserId>%1</UserId></LogonTrigger></Triggers>
+  <Principals><Principal id="user"><UserId>%1</UserId><LogonType>InteractiveToken</LogonType></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>4</Priority>
+  </Settings>
+  <Actions Context="user"><Exec><Command>%2</Command><Arguments>%3</Arguments><WorkingDirectory>%4</WorkingDirectory></Exec></Actions>
+</Task>)");
+
+struct Text {
+    BSTR is;
+    Text(const QString& from) : is(SysAllocStringLen(reinterpret_cast<const OLECHAR*>(from.utf16()), UINT(from.size()))) {}
+    ~Text() { SysFreeString(is); }
+};
+
+static QString userName() {
+    wchar_t name[512];
+    ULONG size = 512;
+    return GetUserNameExW(NameSamCompatible, name, &size) ? QString::fromWCharArray(name, size) : QString();
+}
+
+/// All users of the PC share the list of tasks.
+static QString taskName() {
+    return QStringLiteral("winshell ") + userName().section(u'\\', -1) + (QStandardPaths::isTestModeEnabled() ? QStringLiteral(" test") : QString());
+}
+
+static ComPtr<ITaskFolder> tasks() {
+    needCom();
+    ComPtr<ITaskService> service;
+    ComPtr<ITaskFolder> folder;
+    if (SUCCEEDED(CoCreateInstance(CLSID_TaskScheduler, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&service))) && SUCCEEDED(service->Connect({}, {}, {}, {}))) service->GetFolder(Text(QStringLiteral("\\")).is, &folder);
+    return folder;
+}
 
 QString Global::autostartCommand() {
+    const auto folder = tasks();
+    ComPtr<IRegisteredTask> task;
+    VARIANT_BOOL on = VARIANT_FALSE;
+    BSTR about = nullptr;
+    if (folder && SUCCEEDED(folder->GetTask(Text(taskName()).is, &task)) && SUCCEEDED(task->get_Enabled(&on)) && on && SUCCEEDED(task->get_Xml(&about))) {
+        QXmlStreamReader xml(QString::fromWCharArray(about));
+        SysFreeString(about);
+        QString program, arguments;
+        while (!xml.atEnd()) {
+            if (xml.readNext() != QXmlStreamReader::StartElement) continue;
+            if (xml.name() == u"Command") program = xml.readElementText();
+            else if (xml.name() == u"Arguments") arguments = xml.readElementText();
+        }
+        return u'"' + program + QStringLiteral("\" ") + arguments;
+    }
     return registry::read(RUN, QStringLiteral("winshell")).toString();
 }
 
-bool Global::setAutostartCommand(const QString& command) {
-    if (!command.isEmpty()) return !registry::write(RUN, QStringLiteral("winshell"), command);
+bool Global::setAutostartFile(const QString& file) {
+    const auto folder = tasks();
+    if (!file.isEmpty()) {
+        const QString program = QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + QStringLiteral("/winshellw.exe"));
+        const QString arguments = QStringLiteral("-p \"%1\"").arg(QDir::toNativeSeparators(file));
+        const QString task = TASK.arg(userName().toHtmlEscaped(), program.toHtmlEscaped(), arguments.toHtmlEscaped(), QDir::toNativeSeparators(QDir::homePath()).toHtmlEscaped());
+        ComPtr<IRegisteredTask> made;
+        const HRESULT result = folder ? folder->RegisterTask(Text(taskName()).is, Text(task).is, TASK_CREATE_OR_UPDATE, {}, {}, TASK_LOGON_INTERACTIVE_TOKEN, {}, &made) : E_FAIL;
+        if (FAILED(result)) return !registry::write(RUN, QStringLiteral("winshell"), QStringLiteral("\"%1\" %2").arg(program, arguments));
+    } else if (folder) {
+        const HRESULT result = folder->DeleteTask(Text(taskName()).is, 0);
+        if (FAILED(result) && result != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)) return false;
+    }
     const LSTATUS result = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN.section(u'\\', 1).toStdWString().c_str(), L"winshell");
     return !result || result == ERROR_FILE_NOT_FOUND;
 }
 
 void Global::setAutostart(bool on) {
-    const QString program = QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + QStringLiteral("/winshellw.exe"));
-    if (!setAutostartCommand(on ? QStringLiteral("\"%1\" -p \"%2\"").arg(program, QDir::toNativeSeparators(Shell::instance()->file())) : QString())) qWarning() << "Could not write to the registry";
+    if (!setAutostartFile(on ? Shell::instance()->file() : QString())) qWarning() << "Windows did not change what starts with it";
     Q_EMIT autostartChanged();
 }
 

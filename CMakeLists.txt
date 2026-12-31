@@ -67,7 +67,7 @@ target_compile_options(winshellcore PUBLIC /utf-8 /permissive- /W3 /EHsc /MP)
 target_link_libraries(winshellcore PUBLIC
     Qt6::Quick Qt6::QuickControls2 Qt6::Svg Qt6::Network Qt6::GuiPrivate
     user32 gdi32 dwrite shell32 shlwapi ole32 oleaut32 uuid propsys dwmapi advapi32 dxva2 wlanapi powrprof
-    pdh iphlpapi ws2_32 d3d11 dxgi windowsapp wtsapi32 cfgmgr32 magnification winmm)
+    pdh iphlpapi ws2_32 d3d11 dxgi windowsapp wtsapi32 cfgmgr32 magnification winmm winhttp taskschd secur32)
 
 set_source_files_properties(src/winshell.rc PROPERTIES OBJECT_DEPENDS ${CMAKE_SOURCE_DIR}/src/winshell.ico)
 # winshell is for terminals. winshellw has no console window, for autostart and shortcuts.

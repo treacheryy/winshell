@@ -2,7 +2,10 @@
 
 #include <d3d11.h>
 #include <dwrite_3.h>
+#include <winhttp.h>
 #include <wrl/client.h>
+
+#include <QtNetwork/QNetworkProxyFactory>
 
 namespace {
 using CreateDevice = decltype(&D3D11CreateDevice);
@@ -51,6 +54,19 @@ HRESULT STDMETHODCALLTYPE createReference(IDWriteFactory* factory, const void* k
     if (s_file) return factory->CreateFontFileReference(s_file, nullptr, out);
     return s_createReference(factory, key, size, loader, out);
 }
+
+// With automatic detection on, as it is by default, Windows searches the network for a proxy while the main thread
+// waits. Right after signing in there may be no network yet, and then it takes seconds.
+class Proxies : public QNetworkProxyFactory {
+    QList<QNetworkProxy> queryProxy(const QNetworkProxyQuery& query) override {
+        WINHTTP_CURRENT_USER_IE_PROXY_CONFIG set{};
+        WinHttpGetIEProxyConfigForCurrentUser(&set);
+        // shortcut: a proxy that only the network tells of isn't used, that needs the search in another thread.
+        const bool known = set.lpszAutoConfigUrl || set.lpszProxy;
+        for (const LPWSTR text : {set.lpszAutoConfigUrl, set.lpszProxy, set.lpszProxyBypass}) GlobalFree(text);
+        return known ? systemProxyForQuery(query) : QList{QNetworkProxy(QNetworkProxy::NoProxy)};
+    }
+};
 }
 
 void engine::slim() {
@@ -58,6 +74,16 @@ void engine::slim() {
     if (!slot) return;
     s_createDevice = *slot;
     swap(slot, &createDevice);
+}
+
+void engine::hurry() {
+    QNetworkProxyFactory::setApplicationProxyFactory(new Proxies);
+    // Loading the graphics driver takes a tenth of a second. The windows find it there.
+    std::thread([] {
+        Microsoft::WRL::ComPtr<ID3D11Device> device;
+        D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr);
+        Sleep(5000);
+    }).detach();
 }
 
 // Qt keeps fonts in memory and copies the whole file for every size and style in use. A font DirectWrite opens

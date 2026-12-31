@@ -102,6 +102,8 @@ DesktopEntries::DesktopEntries() {
         if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &path))) m_watcher.addPath(QString::fromWCharArray(path));
         CoTaskMemFree(path);
     }
+    // Right after signing in Windows may not have its list together yet.
+    connect(Native::instance(), &Native::taskbarCreated, &m_later, qOverload<>(&QTimer::start));
     m_first = std::async(std::launch::async, scan);
 }
 

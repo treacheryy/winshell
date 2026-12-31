@@ -92,7 +92,7 @@ public:
     /// Reading it finishes a load that is still going on.
     QObject* item();
     bool isActive() const { return m_item; }
-    bool isLoading() const { return m_incubator != nullptr; }
+    bool isLoading() const;
     void setActive(bool active);
     void setActiveAsync(bool active) { active ? setLoading(true) : setActive(false); }
     void setLoading(bool loading);
@@ -109,6 +109,7 @@ Q_SIGNALS:
 private:
     class Incubator;
     void begin(bool async);
+    void read();
     void finish(QObject* item);
     void clear();
     QPointer<QObject> m_item;

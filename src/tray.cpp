@@ -121,8 +121,14 @@ public:
 
 SystemTray::SystemTray() {
     QThread* thread = QThread::create(&TrayHost::run);
+    const auto start = [thread] {
+        if (!thread->isRunning() && !thread->isFinished()) thread->start();
+    };
     // The first icons come in before the constructor is through.
-    QMetaObject::invokeMethod(this, [thread] { thread->start(); }, Qt::QueuedConnection);
+    if (Native::instance()->hasTaskbar()) QMetaObject::invokeMethod(this, start, Qt::QueuedConnection);
+    // An Explorer that is just starting should not take this window for its own taskbar.
+    connect(Native::instance(), &Native::taskbarCreated, this, start, Qt::QueuedConnection);
+    QTimer::singleShot(30000, this, start);
     connect(qApp, &QCoreApplication::aboutToQuit, this, [thread] {
         PostMessageW(TrayHost::s_window, WM_CLOSE, 0, 0);
         thread->wait(1000);

@@ -5,16 +5,18 @@
 /// Lets files with `pragma Singleton` work without a qmldir next to them.
 class Folders : public QQmlAbstractUrlInterceptor {
 public:
-    explicit Folders(const QString& shell) : m_shell(shell) {}
+    explicit Folders(const QString& shell);
+    /// Opens what the engine will ask for first. Before anything else, it goes on in the background.
+    static void readAhead();
     QUrl intercept(const QUrl& url, DataType type) override;
     /// Where the engine looks for `import qs.some.folder`, which is a folder of the shell.
-    QString modules() const { return m_written.filePath(QStringLiteral("modules")); }
+    QString modules() const { return m_written + QStringLiteral("/modules"); }
 
 private:
-    QString m_shell;
+    static QString storage() { return QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/folders"); }
+    QString m_shell, m_written;
     QMutex m_guard;
     QHash<QString, QUrl> m_known;
-    QTemporaryDir m_written;
 };
 
 /// One loading of shell.qml, with an engine of its own.
@@ -133,7 +135,7 @@ public:
     /// Of any shell. Empty when there's none.
     static QString autostartCommand();
     /// An empty command takes it away.
-    static bool setAutostartCommand(const QString& command);
+    static bool setAutostartFile(const QString& file);
     QString clipboardText() const { return QGuiApplication::clipboard()->text(); }
     void setClipboardText(const QString& text) { QGuiApplication::clipboard()->setText(text); }
 

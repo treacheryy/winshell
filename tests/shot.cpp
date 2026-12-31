@@ -31,6 +31,7 @@ int main(int argc, char** argv) {
     Shell::readPragmas(QString::fromLocal8Bit(argv[1]) + QStringLiteral("/shell.qml"));
     QQuickWindow::setDefaultAlphaBuffer(true);
     engine::slim();
+    engine::hurry();
     QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
     QGuiApplication::setQuitOnLastWindowClosed(false);

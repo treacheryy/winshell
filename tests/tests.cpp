@@ -407,11 +407,14 @@ private Q_SLOTS:
         registry::write("HKCU/T", "number", 0xff112233u);
         QCOMPARE(registry::read("HKCU/T", "number").toUInt(), 0xff112233u);
 
-        QVERIFY(Global::setAutostartCommand("winshellw"));
-        QCOMPARE(Global::autostartCommand(), "winshellw");
-        QVERIFY(Global::setAutostartCommand({}));
+        // The task takes the place of what an older version left in the registry.
+        registry::write("HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "winshell", "old");
+        QCOMPARE(Global::autostartCommand(), "old");
+        QVERIFY(Global::setAutostartFile("C:/a & b/shell.qml"));
+        QVERIFY(Global::autostartCommand().endsWith("winshellw.exe\" -p \"C:\\a & b\\shell.qml\""));
+        QVERIFY(Global::setAutostartFile({}));
         QVERIFY(Global::autostartCommand().isEmpty());
-        QVERIFY(Global::setAutostartCommand({}));
+        QVERIFY(Global::setAutostartFile({}));
     }
 
     void tonesAreHeard() {
@@ -539,6 +542,27 @@ private Q_SLOTS:
         QVERIFY(!ok);
         handler->call("deleteLater", {}, ok);
         QVERIFY(!ok);
+    }
+
+    /// A file is only opened to look for singletons when its folder has changed.
+    void foldersAreRemembered() {
+        const QString look = write("remembered/Look.qml", "pragma Singleton\nimport QtQml\nQtObject {}\n"), folder = QFileInfo(look).path();
+        const QUrl asked = QUrl::fromLocalFile(folder + "/qmldir");
+        const auto answer = [&] { return Folders(folder).intercept(asked, QQmlAbstractUrlInterceptor::QmldirFile); };
+        const QUrl made = answer();
+        QVERIFY(made != asked);
+        QFile list(made.toLocalFile());
+        QVERIFY(list.open(QIODevice::ReadOnly) && list.readAll().contains("singleton Look 1.0 Look.qml"));
+        list.close();
+
+        const HANDLE locked = CreateFileW(QDir::toNativeSeparators(look).toStdWString().c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(locked != INVALID_HANDLE_VALUE);
+        QCOMPARE(answer(), made);
+        CloseHandle(locked);
+
+        write("remembered/Look.qml", "import QtQml\nQtObject {}\n");
+        QCOMPARE(answer(), asked);
+        QCOMPARE(answer(), asked);
     }
 
     /// Saved with a mistake the old shell stays, and what is kept across reloads is kept.

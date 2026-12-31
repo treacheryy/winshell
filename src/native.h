@@ -41,6 +41,8 @@ class Native : public QObject {
 public:
     static Native* instance();
     HWND window() const { return m_window; }
+    /// Not right after signing in, `taskbarCreated` comes once it's there.
+    bool hasTaskbar() const { return m_taskbar; }
 
 Q_SIGNALS:
     void workAreaChanged();

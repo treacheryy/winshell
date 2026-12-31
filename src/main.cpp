@@ -20,7 +20,7 @@ winshell log [-f]              What it printed, -f waits for more
 winshell ipc show              Functions the running shell offers
 winshell ipc call <target> <function> [arguments]
 winshell ipc get <target> <property>
-winshell autostart [on|off]    Start with Windows
+winshell autostart [on|off]    Start when you sign in
 
 Options go before the command:
   -c, --config <name>   ~/.config/winshell/<name>/shell.qml
@@ -123,8 +123,7 @@ static int autostart(const QString& what, const QString& file) {
         return 0;
     }
     if (what != u"on" && what != u"off") return fail(QStringLiteral("winshell autostart on, or off"));
-    const QString program = QDir::toNativeSeparators(QCoreApplication::applicationDirPath() + QStringLiteral("/winshellw.exe"));
-    return Global::setAutostartCommand(what == u"on" ? QStringLiteral("\"%1\" -p \"%2\"").arg(program, QDir::toNativeSeparators(file)) : QString()) ? 0 : fail(QStringLiteral("Could not write to the registry"));
+    return Global::setAutostartFile(what == u"on" ? file : QString()) ? 0 : fail(QStringLiteral("Windows did not change what starts with it"));
 }
 
 static int command(const QStringList& words, QString id, bool picked, const QString& file) {
@@ -227,9 +226,11 @@ int main(int argc, char** argv) {
         return process.startDetached() ? 0 : fail(QStringLiteral("Could not start winshellw.exe"));
     }
 
+    Folders::readAhead();
     Shell::readPragmas(file);
     QQuickWindow::setDefaultAlphaBuffer(true);
     engine::slim();
+    engine::hurry();
     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE")) QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
     QGuiApplication::setQuitOnLastWindowClosed(false);

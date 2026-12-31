@@ -27,7 +27,6 @@ class SystemStats : public QObject {
 
 public:
     explicit SystemStats(QObject* parent = nullptr);
-    ~SystemStats() override;
     int interval() const { return m_timer.interval(); }
     void setInterval(int interval);
     bool running() const { return m_timer.isActive(); }
@@ -39,12 +38,13 @@ Q_SIGNALS:
     void updated();
 
 private:
+    struct Gpu;
     void measure();
+    std::shared_ptr<Gpu> m_load;
     QTimer m_timer;
     QElapsedTimer m_since;
     quint64 m_idle = 0, m_busy = 0, m_in = 0, m_out = 0;
     qreal m_cpu = 0, m_gpu = 0, m_memoryUsed = 0, m_memoryTotal = 0, m_swapUsed = 0, m_swapTotal = 0, m_down = 0, m_up = 0, m_uptime = 0;
-    HANDLE m_query = nullptr, m_counter = nullptr;
 };
 
 /// Colours and wallpaper of Windows.
@@ -105,8 +105,9 @@ Q_SIGNALS:
 
 private:
     static void show(bool visible);
+    void hide();
     bool m_taskbar = true;
-    int m_state = 0;
+    int m_state = -1;
     bool m_guarded = false;
     QTimer m_again;
 };

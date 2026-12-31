@@ -140,13 +140,24 @@ Media::Media() {
         const QDir old(QDir::tempPath() + QStringLiteral("/winshell-art"));
         for (const QFileInfo& file : old.entryInfoList(QDir::Files))
             if (file.lastModified().daysTo(QDateTime::currentDateTime()) > 0) QFile::remove(file.filePath());
+    });
+    begin();
+}
+
+void Media::begin() {
+    m_work.start([this] {
+        needCom();
         attempt([this] {
             manager = Manager::RequestAsync().get();
             if (!manager) return;
             manager.SessionsChanged([this](auto&&...) { queue(this, [this] { list(); }); });
             manager.CurrentSessionChanged([this](auto&&...) { queue(this, [this] { list(); }); });
         });
-        queue(this, [this] { list(); });
+        queue(this, [this, ready = bool(manager)] {
+            if (ready) list();
+            // Its service starts together with everything else when signing in.
+            else QTimer::singleShot(3000, this, &Media::begin);
+        });
     });
 }
 
